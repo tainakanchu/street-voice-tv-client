@@ -79,6 +79,8 @@ class SettingsDpadTest {
         val order = listOf(
             SettingsLabels.AUTOPLAY,
             SettingsLabels.AMBIENT,
+            SettingsLabels.LAUNCH_KEY,
+            SettingsLabels.ACCESSIBILITY,
             ClearAction.SEARCH_HISTORY.title,
             ClearAction.IMAGE_CACHE.title,
             ClearAction.RECENTLY_PLAYED.title,
@@ -125,7 +127,7 @@ class SettingsDpadTest {
     @Test
     fun clearRow_confirmDialog_cancelKeepsData_confirmClears() {
         setSettings()
-        compose.dpad(Dpad.Down, times = 3)
+        compose.dpad(Dpad.Down, times = 5)
         compose.assertFocusedText(ClearAction.SEARCH_HISTORY.title)
 
         // Open: focus starts on 取消 and is trapped in the dialog.
@@ -154,7 +156,7 @@ class SettingsDpadTest {
     @Test
     fun updateAndAbout() {
         setSettings()
-        compose.dpad(Dpad.Down, times = 6)
+        compose.dpad(Dpad.Down, times = 8)
         compose.assertFocusedText(SettingsLabels.CHECK_UPDATE)
         assertTrue(shown("版本 1.2.3"))
         compose.dpad(Dpad.Center)

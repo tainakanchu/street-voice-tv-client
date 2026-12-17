@@ -9,30 +9,43 @@ import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.example.streetvoicetv.MainActivity
-import com.example.streetvoicetv.ui.settings.LaunchKey
 import com.example.streetvoicetv.ui.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
  * 遙控器快捷鍵: brings the app to the front from anywhere when the chosen remote key
- * ([LaunchKey], set on the settings screen) is pressed.
+ * (learned on the settings screen, [LaunchKeyLearner]) is pressed.
  *
  * An accessibility service is the only way for a sideloaded app to see keys pressed while
  * another app is in front (flagRequestFilterKeyEvents). It reads no window content and
- * only looks at the one key; every other key passes through untouched.
+ * only acts on the one key; every other key passes through untouched.
  * The user turns it on in the system accessibility settings, or over adb:
  * `adb shell settings put secure enabled_accessibility_services
  *  com.example.streetvoicetv/com.example.streetvoicetv.tv.RemoteLaunchKeyService`
+ * (keys injected with `adb shell input` do not pass accessibility filters: test with the remote).
  */
 @AndroidEntryPoint
 class RemoteLaunchKeyService : AccessibilityService() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var learner: LaunchKeyLearner
+
+    /** The key just learned: its key-up is swallowed too. */
+    private var learnedKeyUp: Int? = null
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val key = settingsRepository.settings.value.launchKey
-        return when (decideLaunchKey(key, event.keyCode, event.action, event.repeatCount)) {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == learnedKeyUp) {
+            learnedKeyUp = null
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && learner.isWaiting) {
+            val taken = learner.offer(event.keyCode)
+            if (taken) learnedKeyUp = event.keyCode
+            return taken
+        }
+        val keyCode = settingsRepository.settings.value.launchKeyCode
+        return when (decideLaunchKey(keyCode, event.keyCode, event.action, event.repeatCount)) {
             LaunchKeyDecision.PASS -> false
             LaunchKeyDecision.CONSUME -> true
             LaunchKeyDecision.LAUNCH -> {
@@ -72,12 +85,13 @@ class RemoteLaunchKeyService : AccessibilityService() {
 internal enum class LaunchKeyDecision { PASS, CONSUME, LAUNCH }
 
 /**
- * What to do with a key: the chosen key launches on its first key-down and is swallowed
- * otherwise (key-up, auto-repeat), so the system's own action for it (U-NEXT, …) never runs.
+ * What to do with a key ([launchKeyCode] null = 快捷鍵 off): the chosen key launches on its
+ * first key-down and is swallowed otherwise (key-up, auto-repeat), so the system's own action
+ * for it (U-NEXT, …) never runs.
  */
-internal fun decideLaunchKey(key: LaunchKey, keyCode: Int, action: Int, repeatCount: Int): LaunchKeyDecision =
+internal fun decideLaunchKey(launchKeyCode: Int?, keyCode: Int, action: Int, repeatCount: Int): LaunchKeyDecision =
     when {
-        key.keyCode == null || keyCode != key.keyCode -> LaunchKeyDecision.PASS
+        launchKeyCode == null || keyCode != launchKeyCode -> LaunchKeyDecision.PASS
         action == KeyEvent.ACTION_DOWN && repeatCount == 0 -> LaunchKeyDecision.LAUNCH
         else -> LaunchKeyDecision.CONSUME
     }

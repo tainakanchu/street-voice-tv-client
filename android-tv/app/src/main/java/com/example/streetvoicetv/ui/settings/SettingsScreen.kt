@@ -42,6 +42,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -57,6 +62,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.example.streetvoicetv.data.update.UpdateCheckResult
+import com.example.streetvoicetv.tv.LaunchKeyLearning
+import com.example.streetvoicetv.tv.LaunchKeys
 import com.example.streetvoicetv.ui.components.BlockFocusEntry
 import com.example.streetvoicetv.ui.components.ConfirmDialog
 import com.example.streetvoicetv.ui.components.ModalFocusTrap
@@ -66,6 +73,9 @@ import com.example.streetvoicetv.ui.theme.LocalBottomOverlayInset
 
 /** Test tag of the settings list. */
 const val SETTINGS_LIST_TAG = "settings_list"
+
+/** Test tag of the 設定快捷鍵 dialog. */
+const val SETTINGS_LAUNCH_KEY_TAG = "settings_launch_key"
 
 /** Test tag of the 關於 / 授權 dialog. */
 const val SETTINGS_ABOUT_TAG = "settings_about"
@@ -90,10 +100,12 @@ sealed interface SettingsDialog {
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val learning by viewModel.launchKeyLearning.collectAsStateWithLifecycle()
     // The service is turned on in the system settings: re-check when coming back from there.
+    // Learning stops when the screen is left, so a key pressed in another app is never learned.
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshLaunchKeyService()
-        onPauseOrDispose { }
+        onPauseOrDispose { viewModel.cancelLaunchKeyLearning() }
     }
     SettingsContent(
         state = state,
@@ -102,8 +114,12 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         onCycleAmbient = viewModel::cycleAmbientTimeout,
         onClear = viewModel::clear,
         onCheckUpdate = viewModel::checkForUpdate,
-        onCycleLaunchKey = viewModel::cycleLaunchKey,
         onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
+        launchKeyLearning = learning,
+        onStartLaunchKeyLearning = viewModel::startLaunchKeyLearning,
+        onCancelLaunchKeyLearning = viewModel::cancelLaunchKeyLearning,
+        onOfferLaunchKey = viewModel::offerLaunchKey,
+        onDisableLaunchKey = viewModel::disableLaunchKey,
     )
 }
 
@@ -121,8 +137,12 @@ fun SettingsContent(
     onCycleAmbient: () -> Unit,
     onClear: (ClearAction) -> Unit,
     onCheckUpdate: () -> Unit,
-    onCycleLaunchKey: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
+    launchKeyLearning: LaunchKeyLearning = LaunchKeyLearning.Idle,
+    onStartLaunchKeyLearning: () -> Unit = {},
+    onCancelLaunchKeyLearning: () -> Unit = {},
+    onOfferLaunchKey: (keyCode: Int) -> Boolean = { false },
+    onDisableLaunchKey: () -> Unit = {},
     initialDialog: SettingsDialog? = null,
 ) {
     var dialog by remember { mutableStateOf(initialDialog) }
@@ -130,6 +150,9 @@ fun SettingsContent(
     val firstFocus = remember { FocusRequester() }
     val clearFocus = remember { ClearAction.entries.associateWith { FocusRequester() } }
     val aboutFocus = remember { FocusRequester() }
+    val launchKeyFocus = remember { FocusRequester() }
+    val learningOpen = launchKeyLearning is LaunchKeyLearning.Waiting
+    val anyDialog = dialog != null || learningOpen
 
     fun closeDialog(returnTo: FocusRequester) {
         dialog = null
@@ -140,7 +163,7 @@ fun SettingsContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (dialog != null) BlockFocusEntry else Modifier)
+                .then(if (anyDialog) BlockFocusEntry else Modifier)
                 .verticalScroll(rememberScrollState())
                 .padding(
                     start = Dimens.SafeHorizontal,
@@ -184,12 +207,13 @@ fun SettingsContent(
                     icon = Icons.Default.SettingsRemote,
                     title = SettingsLabels.LAUNCH_KEY,
                     description = if (state.launchKeyServiceEnabled) {
-                        "在任何畫面按下此鍵即可開啟 StreetVoice TV"
+                        "在任何畫面按下此鍵即可開啟・按 OK 變更"
                     } else {
                         "需先開啟下方的快捷鍵服務"
                     },
-                    value = state.settings.launchKey.label,
-                    onClick = onCycleLaunchKey,
+                    value = state.settings.launchKeyCode?.let(LaunchKeys::label) ?: "關閉",
+                    onClick = onStartLaunchKeyLearning,
+                    modifier = Modifier.focusRequester(launchKeyFocus),
                 )
                 SettingsRow(
                     icon = Icons.Default.SettingsAccessibility,
@@ -249,6 +273,26 @@ fun SettingsContent(
             )
             SettingsDialog.About -> AboutDialog(onDismiss = { closeDialog(aboutFocus) })
             null -> Unit
+        }
+
+        if (launchKeyLearning is LaunchKeyLearning.Waiting) {
+            LaunchKeyDialog(
+                learning = launchKeyLearning,
+                onOfferKey = onOfferLaunchKey,
+                onDisable = onDisableLaunchKey,
+                onCancel = onCancelLaunchKeyLearning,
+            )
+        }
+    }
+
+    // When 設定快捷鍵 closes (learned, cancelled or disabled), focus returns to its row.
+    var learningShown by remember { mutableStateOf(false) }
+    LaunchedEffect(learningOpen) {
+        if (learningOpen) {
+            learningShown = true
+        } else if (learningShown) {
+            learningShown = false
+            launchKeyFocus.requestFocusWhenReady()
         }
     }
 
@@ -312,6 +356,37 @@ private fun SettingsRow(
             else -> null
         },
     )
+}
+
+/**
+ * 設定快捷鍵: waits for the key to use. Keys reach it here (service off) or are taken by
+ * RemoteLaunchKeyService first; navigation keys still move between 停用快捷鍵 / 取消.
+ */
+@Composable
+private fun LaunchKeyDialog(
+    learning: LaunchKeyLearning.Waiting,
+    onOfferKey: (keyCode: Int) -> Boolean,
+    onDisable: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val rejected = learning.rejectedKeyCode?.let { "\n「${LaunchKeys.label(it)}」無法設定，請換一個按鍵。" }.orEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag(SETTINGS_LAUNCH_KEY_TAG)
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown && onOfferKey(event.key.nativeKeyCode)
+            },
+    ) {
+        ConfirmDialog(
+            title = "設定快捷鍵",
+            message = "請按下遙控器上要用來開啟 StreetVoice TV 的按鍵。$rejected",
+            confirmLabel = "停用快捷鍵",
+            dismissLabel = "取消",
+            onConfirm = onDisable,
+            onDismiss = onCancel,
+        )
+    }
 }
 
 /** 關於 / 授權: a short text with one 關閉 button (Back closes it too). */

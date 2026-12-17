@@ -2,6 +2,7 @@ package com.example.streetvoicetv.ui.settings
 
 import android.app.Application
 import android.content.Context
+import android.view.KeyEvent
 import com.example.streetvoicetv.screenshot.SCREENSHOT_SDK
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,11 +36,13 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `launch key defaults to U-NEXT and persists`() {
+    fun `launch key defaults to U-NEXT and persists a learned key and off`() {
         val repo = SettingsRepository(context)
-        assertEquals(LaunchKey.UNEXT, repo.settings.value.launchKey)
-        repo.setLaunchKey(LaunchKey.BLUE)
-        assertEquals(LaunchKey.BLUE, SettingsRepository(context).settings.value.launchKey)
+        assertEquals(KeyEvent.KEYCODE_BUTTON_9, repo.settings.value.launchKeyCode)
+        repo.setLaunchKeyCode(KeyEvent.KEYCODE_PROG_BLUE)
+        assertEquals(KeyEvent.KEYCODE_PROG_BLUE, SettingsRepository(context).settings.value.launchKeyCode)
+        repo.setLaunchKeyCode(null)
+        assertEquals(null, SettingsRepository(context).settings.value.launchKeyCode)
     }
 
     @Test

@@ -2,8 +2,8 @@ package com.example.streetvoicetv.ui.settings
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.view.KeyEvent
 import androidx.compose.runtime.Immutable
+import com.example.streetvoicetv.tv.LaunchKeys
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,25 +27,15 @@ enum class AmbientTimeout(val label: String, val timeoutMs: Long?) {
 }
 
 /**
- * 快捷鍵: the remote key that opens the app from anywhere ([keyCode] null = none), handled by
- * tv/RemoteLaunchKeyService once it is turned on in the accessibility settings.
- * The key codes are those of the BRAVIA remote (U-NEXT sends KEYCODE_BUTTON_9).
+ * App preferences of the settings screen (自動播放 lives in PlaybackManager).
+ * [launchKeyCode]: the 快捷鍵, the remote key that opens the app from anywhere (null = off),
+ * learned on the settings screen and handled by tv/RemoteLaunchKeyService.
  */
-enum class LaunchKey(val label: String, val keyCode: Int?) {
-    UNEXT("U-NEXT 鍵", KeyEvent.KEYCODE_BUTTON_9),
-    RED("紅色鍵", KeyEvent.KEYCODE_PROG_RED),
-    GREEN("綠色鍵", KeyEvent.KEYCODE_PROG_GREEN),
-    YELLOW("黃色鍵", KeyEvent.KEYCODE_PROG_YELLOW),
-    BLUE("藍色鍵", KeyEvent.KEYCODE_PROG_BLUE),
-    OFF("關閉", null),
-}
-
-/** App preferences of the settings screen (自動播放 lives in PlaybackManager). */
 @Immutable
 data class AppSettings(
     val startupBehavior: StartupBehavior = StartupBehavior.SHOW_HOME,
     val ambientTimeout: AmbientTimeout = AmbientTimeout.SEC_45,
-    val launchKey: LaunchKey = LaunchKey.UNEXT,
+    val launchKeyCode: Int? = LaunchKeys.DEFAULT_KEY_CODE,
 )
 
 /** Where [AppSettings] are kept (SharedPreferences; in memory in tests). */
@@ -65,14 +55,15 @@ internal class SharedPreferencesSettingsStorage(private val prefs: SharedPrefere
     override fun load() = AppSettings(
         startupBehavior = enumOrDefault(prefs.getString(KEY_STARTUP, null), StartupBehavior.SHOW_HOME),
         ambientTimeout = enumOrDefault(prefs.getString(KEY_AMBIENT, null), AmbientTimeout.SEC_45),
-        launchKey = enumOrDefault(prefs.getString(KEY_LAUNCH_KEY, null), LaunchKey.UNEXT),
+        launchKeyCode = prefs.getInt(KEY_LAUNCH_KEY_CODE, LaunchKeys.DEFAULT_KEY_CODE)
+            .takeIf { it != LAUNCH_KEY_OFF },
     )
 
     override fun save(settings: AppSettings) {
         prefs.edit()
             .putString(KEY_STARTUP, settings.startupBehavior.name)
             .putString(KEY_AMBIENT, settings.ambientTimeout.name)
-            .putString(KEY_LAUNCH_KEY, settings.launchKey.name)
+            .putInt(KEY_LAUNCH_KEY_CODE, settings.launchKeyCode ?: LAUNCH_KEY_OFF)
             .apply()
     }
 
@@ -82,7 +73,8 @@ internal class SharedPreferencesSettingsStorage(private val prefs: SharedPrefere
     private companion object {
         const val KEY_STARTUP = "startup_behavior"
         const val KEY_AMBIENT = "ambient_timeout"
-        const val KEY_LAUNCH_KEY = "launch_key"
+        const val KEY_LAUNCH_KEY_CODE = "launch_key_code"
+        const val LAUNCH_KEY_OFF = -1
     }
 }
 
@@ -102,7 +94,8 @@ class SettingsRepository internal constructor(private val storage: SettingsStora
 
     fun setAmbientTimeout(timeout: AmbientTimeout) = edit { it.copy(ambientTimeout = timeout) }
 
-    fun setLaunchKey(key: LaunchKey) = edit { it.copy(launchKey = key) }
+    /** The 快捷鍵 ([keyCode] null = off). */
+    fun setLaunchKeyCode(keyCode: Int?) = edit { it.copy(launchKeyCode = keyCode) }
 
     private fun edit(transform: (AppSettings) -> AppSettings) {
         val before = _settings.value

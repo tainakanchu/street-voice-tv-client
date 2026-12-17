@@ -1,6 +1,8 @@
 package com.example.streetvoicetv.screenshot
 
 import android.app.Application
+import android.view.KeyEvent
+import com.example.streetvoicetv.tv.LaunchKeyLearning
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.requestFocus
@@ -41,7 +43,11 @@ class SettingsAndShareScreenshotTest {
     private val defaultState = SettingsUiState(versionName = "1.4.0")
 
     @androidx.compose.runtime.Composable
-    private fun Settings(state: SettingsUiState, dialog: SettingsDialog? = null) {
+    private fun Settings(
+        state: SettingsUiState,
+        dialog: SettingsDialog? = null,
+        learning: LaunchKeyLearning = LaunchKeyLearning.Idle,
+    ) {
         SettingsContent(
             state = state,
             onCycleStartup = {},
@@ -49,6 +55,7 @@ class SettingsAndShareScreenshotTest {
             onCycleAmbient = {},
             onClear = {},
             onCheckUpdate = {},
+            launchKeyLearning = learning,
             initialDialog = dialog,
         )
     }
@@ -75,6 +82,15 @@ class SettingsAndShareScreenshotTest {
     @Test
     fun settings_confirm_dialog() = compose.captureTv("settings_confirm_dialog") {
         Settings(defaultState, SettingsDialog.Confirm(ClearAction.RECENTLY_PLAYED))
+    }
+
+    /** 設定快捷鍵, after a key that cannot be used (音量) was pressed. */
+    @Test
+    fun settings_launch_key_dialog() = compose.captureTv("settings_launch_key_dialog") {
+        Settings(
+            defaultState.copy(launchKeyServiceEnabled = true),
+            learning = LaunchKeyLearning.Waiting(rejectedKeyCode = KeyEvent.KEYCODE_VOLUME_UP),
+        )
     }
 
     @Test
