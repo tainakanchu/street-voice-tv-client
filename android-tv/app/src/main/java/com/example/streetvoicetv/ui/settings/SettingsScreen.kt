@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.SettingsAccessibility
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -72,6 +75,8 @@ object SettingsLabels {
     const val STARTUP = "啟動時"
     const val AUTOPLAY = "自動播放"
     const val AMBIENT = "環境模式"
+    const val LAUNCH_KEY = "快捷鍵"
+    const val ACCESSIBILITY = "快捷鍵服務"
     const val CHECK_UPDATE = "檢查更新"
     const val ABOUT = "關於 / 授權"
 }
@@ -85,6 +90,11 @@ sealed interface SettingsDialog {
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // The service is turned on in the system settings: re-check when coming back from there.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshLaunchKeyService()
+        onPauseOrDispose { }
+    }
     SettingsContent(
         state = state,
         onCycleStartup = viewModel::cycleStartupBehavior,
@@ -92,6 +102,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         onCycleAmbient = viewModel::cycleAmbientTimeout,
         onClear = viewModel::clear,
         onCheckUpdate = viewModel::checkForUpdate,
+        onCycleLaunchKey = viewModel::cycleLaunchKey,
+        onOpenAccessibilitySettings = viewModel::openAccessibilitySettings,
     )
 }
 
@@ -109,6 +121,8 @@ fun SettingsContent(
     onCycleAmbient: () -> Unit,
     onClear: (ClearAction) -> Unit,
     onCheckUpdate: () -> Unit,
+    onCycleLaunchKey: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
     initialDialog: SettingsDialog? = null,
 ) {
     var dialog by remember { mutableStateOf(initialDialog) }
@@ -163,6 +177,26 @@ fun SettingsContent(
                     description = "播放畫面閒置多久後切換為環境模式",
                     value = state.settings.ambientTimeout.label,
                     onClick = onCycleAmbient,
+                )
+
+                SectionTitle("遙控器")
+                SettingsRow(
+                    icon = Icons.Default.SettingsRemote,
+                    title = SettingsLabels.LAUNCH_KEY,
+                    description = if (state.launchKeyServiceEnabled) {
+                        "在任何畫面按下此鍵即可開啟 StreetVoice TV"
+                    } else {
+                        "需先開啟下方的快捷鍵服務"
+                    },
+                    value = state.settings.launchKey.label,
+                    onClick = onCycleLaunchKey,
+                )
+                SettingsRow(
+                    icon = Icons.Default.SettingsAccessibility,
+                    title = SettingsLabels.ACCESSIBILITY,
+                    description = "在系統的無障礙設定中開啟「StreetVoice TV」",
+                    value = if (state.launchKeyServiceEnabled) "已開啟" else "未開啟",
+                    onClick = onOpenAccessibilitySettings,
                 )
 
                 SectionTitle("資料")

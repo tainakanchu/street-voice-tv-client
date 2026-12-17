@@ -1,6 +1,9 @@
 package com.example.streetvoicetv.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +14,7 @@ import com.example.streetvoicetv.data.SearchHistoryManager
 import com.example.streetvoicetv.data.update.UpdateCheckResult
 import com.example.streetvoicetv.data.update.UpdateChecker
 import com.example.streetvoicetv.playback.PlaybackManager
+import com.example.streetvoicetv.tv.RemoteLaunchKeyService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -46,6 +50,8 @@ data class SettingsUiState(
     val versionName: String = "",
     val cleared: Set<ClearAction> = emptySet(),
     val updateCheck: UpdateCheckStatus = UpdateCheckStatus.Idle,
+    /** Whether the 快捷鍵 accessibility service is turned on (the key does nothing otherwise). */
+    val launchKeyServiceEnabled: Boolean = false,
 )
 
 @HiltViewModel
@@ -60,14 +66,16 @@ class SettingsViewModel @Inject constructor(
     private val cleared = MutableStateFlow<Set<ClearAction>>(emptySet())
     private val updateCheck = MutableStateFlow<UpdateCheckStatus>(UpdateCheckStatus.Idle)
     private var updateJob: Job? = null
+    private val launchKeyServiceEnabled = MutableStateFlow(RemoteLaunchKeyService.isEnabled(context))
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsRepository.settings,
         playbackManager.autoplayEnabled,
         cleared,
         updateCheck,
-    ) { settings, autoplay, cleared, update ->
-        SettingsUiState(settings, autoplay, BuildConfig.VERSION_NAME, cleared, update)
+        launchKeyServiceEnabled,
+    ) { settings, autoplay, cleared, update, launchService ->
+        SettingsUiState(settings, autoplay, BuildConfig.VERSION_NAME, cleared, update, launchService)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -75,6 +83,7 @@ class SettingsViewModel @Inject constructor(
             settings = settingsRepository.settings.value,
             autoplayEnabled = playbackManager.autoplayEnabled.value,
             versionName = BuildConfig.VERSION_NAME,
+            launchKeyServiceEnabled = launchKeyServiceEnabled.value,
         ),
     )
 
@@ -89,6 +98,26 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleAutoplay() = playbackManager.toggleAutoplay()
+
+    fun cycleLaunchKey() {
+        val current = settingsRepository.settings.value.launchKey
+        settingsRepository.setLaunchKey(current.next())
+    }
+
+    /** Re-reads whether the 快捷鍵 service is on (called when the screen comes back). */
+    fun refreshLaunchKeyService() {
+        launchKeyServiceEnabled.value = RemoteLaunchKeyService.isEnabled(context)
+    }
+
+    /** Opens the system accessibility settings, where the 快捷鍵 service is turned on. */
+    fun openAccessibilitySettings() {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
 
     @OptIn(ExperimentalCoilApi::class)
     fun clear(action: ClearAction) {
@@ -128,3 +157,5 @@ internal fun <E : Enum<E>> E.nextIn(values: Array<E>): E = values[(ordinal + 1) 
 internal fun StartupBehavior.next(): StartupBehavior = nextIn(StartupBehavior.entries.toTypedArray())
 
 internal fun AmbientTimeout.next(): AmbientTimeout = nextIn(AmbientTimeout.entries.toTypedArray())
+
+internal fun LaunchKey.next(): LaunchKey = nextIn(LaunchKey.entries.toTypedArray())

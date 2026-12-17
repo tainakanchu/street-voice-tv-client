@@ -9,4 +9,5 @@
     <string name="back">返回</string>
     <string name="play">播放</string>
     <string name="pause">暫停</string>
+    <string name="remote_launch_key_service_description">在任何畫面按下遙控器上設定的按鍵（預設為 U-NEXT 鍵），即可開啟 StreetVoice TV。此服務只會讀取該按鍵，不會讀取畫面內容。可在應用程式的「設定 › 遙控器」中變更按鍵。</string>
 </resources>

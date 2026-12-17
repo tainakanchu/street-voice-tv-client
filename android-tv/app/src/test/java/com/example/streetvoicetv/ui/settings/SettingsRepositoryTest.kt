@@ -35,6 +35,14 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `launch key defaults to U-NEXT and persists`() {
+        val repo = SettingsRepository(context)
+        assertEquals(LaunchKey.UNEXT, repo.settings.value.launchKey)
+        repo.setLaunchKey(LaunchKey.BLUE)
+        assertEquals(LaunchKey.BLUE, SettingsRepository(context).settings.value.launchKey)
+    }
+
+    @Test
     fun `unknown stored values fall back to the defaults`() {
         context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit()
             .putString("startup_behavior", "SOMETHING_NEW")
